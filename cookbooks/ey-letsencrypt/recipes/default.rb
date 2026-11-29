@@ -1,15 +1,34 @@
 # letsencrypt = node["letsencrypt"]
 
-package "python3-pip" do
+# Certbot lives in a virtualenv with pinned versions (ai-eng-maintenance#757).
+# An unpinned system-wide `pip3 install certbot` resolves acme 3.0.1 against a
+# pyOpenSSL it cannot import, or against the image's apt pyOpenSSL, and Chef fails.
+venv = node["letsencrypt"]["venv"]
+certbot = "#{venv}/bin/certbot"
+certbot_version = node["letsencrypt"]["certbot_version"]
+constraints = "#{venv}-constraints.txt"
+pip = "#{venv}/bin/pip install --disable-pip-version-check -c #{constraints}"
+
+package "python3-venv" do
   action :install
 end
 
-execute "ensure pip3 is up-to-date" do
-  command "pip3 install pip --upgrade"
+cookbook_file constraints do
+  source "certbot-constraints.txt"
+  owner "root"
+  group "root"
+  mode "0644"
 end
 
+execute "create certbot virtualenv" do
+  command "python3 -m venv #{venv} && #{venv}/bin/pip install --disable-pip-version-check pip==#{node["letsencrypt"]["pip_version"]}"
+  not_if { ::File.exist?("#{venv}/bin/pip") }
+end
+
+# Re-runs whenever the constraints file changes, so a version bump is a one-line change.
 execute "install certbot" do
-  command "pip3 install certbot"
+  command "#{pip} certbot acme josepy pyOpenSSL cryptography && sha256sum #{constraints} > #{venv}/.constraints.sha256"
+  not_if "sha256sum --check --status #{venv}/.constraints.sha256"
 end
 
 md = fetch_env_var(node, "EY_LE_DOMAINS").split[0] #= fetch_env_var(node, 'EY_LE_MAIN_DOMAIN').downcase
@@ -35,7 +54,8 @@ if Dir.exist?("/data/#{app}/current") && ["solo", "app_master"].include?(node["d
   if wc
 
     execute "Install plugin for certbot" do
-      command "pip3 install certbot-dns-#{type}"
+      command "#{pip} certbot-dns-#{type}==#{certbot_version}"
+      not_if "#{venv}/bin/pip freeze --disable-pip-version-check | grep -qix certbot-dns-#{type}==#{certbot_version}"
     end
 
     managed_template "/opt/.letsencrypt-secrets" do
@@ -54,7 +74,7 @@ if Dir.exist?("/data/#{app}/current") && ["solo", "app_master"].include?(node["d
                end
 
     execute "Issue certiciate initially" do
-      command ". /data/#{app}/shared/config/env.cloud && certbot certonly --dns-#{type} #{dns_type} -d #{domain} --non-interactive --agree-tos --register-unsafely-without-email"
+      command ". /data/#{app}/shared/config/env.cloud && #{certbot} certonly --dns-#{type} #{dns_type} -d #{domain} --non-interactive --agree-tos --register-unsafely-without-email"
       not_if { ::File.exist?("/etc/letsencrypt/live/#{md}/privkey.pem") }
     end
 
@@ -63,7 +83,7 @@ if Dir.exist?("/data/#{app}/current") && ["solo", "app_master"].include?(node["d
   unless wc
 
     execute "issue certificate" do
-      command "certbot certonly --noninteractive --agree-tos --register-unsafely-without-email -d #{domain} --webroot -w /data/#{app}/current/public/"
+      command "#{certbot} certonly --noninteractive --agree-tos --register-unsafely-without-email -d #{domain} --webroot -w /data/#{app}/current/public/"
       not_if { ::Dir.exist?("/etc/letsencrypt/live/#{md}/") }
     end
   end
@@ -75,6 +95,7 @@ if Dir.exist?("/data/#{app}/current") && ["solo", "app_master"].include?(node["d
     source "copycerts.sh.erb"
     variables(
       app_name: app,
+      certbot: certbot,
       instances: (node.cluster - node.db_slaves - node.db_master - node.util_servers).join(" "),
       md: md
     )

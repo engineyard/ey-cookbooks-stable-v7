@@ -8,7 +8,7 @@ source /data/${appname}/shared/config/env.cloud
 
 if [[ $(find "/etc/letsencrypt/live/${md}/fullchain.pem" -mtime +30 -print)  ]]; then
 
-certbot --debug renew > /var/log/engineyard/le-renew.log
+<%= @certbot %> --debug renew > /var/log/engineyard/le-renew.log
 
 fi
 
