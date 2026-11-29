@@ -1,0 +1,13 @@
+# Version pins for the ey-letsencrypt certbot virtualenv (ai-eng-maintenance#757).
+#
+# acme declares pyOpenSSL with a floor and no ceiling, so an unpinned install
+# lands on a pyOpenSSL that acme 3.0.1 cannot import (X509Extension removed).
+# certbot 3.0.1 is the newest release that supports Python 3.8 (Stack v7).
+# These five packages are the ones that break; their own dependencies, and
+# those of the certbot-dns-* plugins, resolve normally within these bounds.
+# Verified on Python 3.8 (Ubuntu 20.04, Stack v7) and 3.12 (Ubuntu 24.04, Stack v8).
+certbot==3.0.1
+acme==3.0.1
+josepy==1.15.0
+pyOpenSSL==25.1.0
+cryptography==45.0.7
